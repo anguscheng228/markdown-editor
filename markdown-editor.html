@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>MD Editor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<style>
+  /* ── Reset & Variables ── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0f1117;
+    --surface:  #181b24;
+    --surface2: #1e2130;
+    --border:   #2a2e3f;
+    --accent:   #5b8dee;
+    --accent2:  #3ecf8e;
+    --text:     #e2e6f3;
+    --text2:    #8892aa;
+    --danger:   #f87171;
+    --warn:     #fbbf24;
+    --radius:   10px;
+    --toolbar-h: 52px;
+    --tab-h:    44px;
+    --sb-h:     42px;  /* status bar */
+    --font-mono: 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
+    --font-ui:   'Segoe UI', system-ui, sans-serif;
+  }
+
+  html, body {
+    height: 100%; width: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── Layout ── */
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* ── Toolbar ── */
+  #toolbar {
+    height: var(--toolbar-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #toolbar::-webkit-scrollbar { display: none; }
+
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .toolbar-sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 4px;
+    flex-shrink: 0;
+  }
+
+  .tb-btn {
+    height: 34px;
+    min-width: 34px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text2);
+    cursor: pointer;
+    font-size: 13px;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: background .15s, color .15s;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .tb-btn:hover { background: var(--surface2); color: var(--text); }
+  .tb-btn:active { background: var(--border); }
+  .tb-btn.accent { color: var(--accent); }
+  .tb-btn.danger { color: var(--danger); }
+  .tb-btn.success { color: var(--accent2); }
+
+  /* File name display */
+  #file-label {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--text2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    padding: 0 8px;
+  }
+  #file-label.modified::after {
+    content: ' ●';
+    color: var(--warn);
+  }
+
+  /* ── File List Sidebar ── */
+  #sidebar-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.55);
+    z-index: 100;
+    display: none;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  #sidebar-overlay.open { display: block; opacity: 1; }
+
+  #sidebar {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    width: 280px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    z-index: 101;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(-100%);
+    transition: transform .25s cubic-bezier(.4,0,.2,1);
+  }
+  #sidebar.open { transform: translateX(0); }
+
+  #sidebar-header {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  #sidebar-header h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: .3px;
+  }
+
+  #new-file-btn {
+    height: 30px;
+    padding: 0 12px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .15s;
+  }
+  #new-file-btn:hover { opacity: .85; }
+
+  #file-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  #file-list::-webkit-scrollbar { width: 4px; }
+  #file-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .file-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .15s;
+    user-select: none;
+  }
+  .file-item:hover { background: var(--surface2); }
+  .file-item.active { background: rgba(91,141,238,.15); }
+  .file-item.active .file-name { color: var(--accent); }
+
+  .file-icon { font-size: 16px; flex-shrink: 0; }
+  .file-name {
+    flex: 1;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-name.modified::after { content: ' ●'; color: var(--warn); font-size: 10px; }
+  .file-del {
+    width: 22px; height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text2);
+    font-size: 14px;
+    cursor: pointer;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0;
+    transition: opacity .15s, background .15s;
+    flex-shrink: 0;
+  }
+  .file-item:hover .file-del { opacity: 1; }
+  .file-del:hover { background: rgba(248,113,113,.15); color: var(--danger); }
+
+  /* ── Tab Bar ── */
+  #tab-bar {
+    height: var(--tab-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-shrink: 0;
+  }
+  .tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text2);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: color .15s, border-color .15s;
+    user-select: none;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-icon { font-size: 15px; }
+
+  /* ── Editor / Preview ── */
+  #editor-wrap, #preview-wrap {
+    flex: 1;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+  }
+  #editor-wrap.active, #preview-wrap.active { display: flex; }
+
+  #editor {
+    flex: 1;
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: none;
+    outline: none;
+    resize: none;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.7;
+    padding: 16px;
+    caret-color: var(--accent);
+    tab-size: 4;
+  }
+  #editor::selection { background: rgba(91,141,238,.3); }
+
+  #preview {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 20px 40px;
+    background: var(--bg);
+    line-height: 1.8;
+  }
+  #preview::-webkit-scrollbar { width: 4px; }
+  #preview::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Markdown Styles ── */
+  #preview h1,#preview h2,#preview h3,#preview h4,#preview h5,#preview h6 {
+    color: var(--text);
+    margin: 1.4em 0 .5em;
+    line-height: 1.3;
+    font-weight: 700;
+  }
+  #preview h1 { font-size: 1.8em; border-bottom: 2px solid var(--border); padding-bottom: .3em; }
+  #preview h2 { font-size: 1.4em; border-bottom: 1px solid var(--border); padding-bottom: .25em; }
+  #preview h3 { font-size: 1.15em; }
+  #preview p { margin: .75em 0; color: var(--text); }
+  #preview a { color: var(--accent); text-decoration: none; }
+  #preview a:hover { text-decoration: underline; }
+  #preview strong { color: #fff; font-weight: 700; }
+  #preview em { color: #c9d0e8; font-style: italic; }
+  #preview code {
+    font-family: var(--font-mono);
+    font-size: .88em;
+    background: var(--surface2);
+    padding: .1em .4em;
+    border-radius: 4px;
+    color: var(--accent2);
+  }
+  #preview pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    overflow-x: auto;
+    margin: 1em 0;
+  }
+  #preview pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+    font-size: .85em;
+  }
+  #preview blockquote {
+    border-left: 3px solid var(--accent);
+    margin: 1em 0;
+    padding: .4em 1em;
+    background: rgba(91,141,238,.07);
+    border-radius: 0 6px 6px 0;
+    color: var(--text2);
+  }
+  #preview ul, #preview ol { padding-left: 1.6em; margin: .75em 0; }
+  #preview li { margin: .3em 0; }
+  #preview table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: .9em; }
+  #preview th {
+    background: var(--surface2);
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px solid var(--border);
+    font-weight: 600;
+  }
+  #preview td { padding: 7px 12px; border: 1px solid var(--border); }
+  #preview tr:hover td { background: rgba(255,255,255,.03); }
+  #preview img { max-width: 100%; border-radius: 6px; margin: .5em 0; }
+  #preview hr { border: none; border-top: 1px solid var(--border); margin: 1.5em 0; }
+  #preview input[type=checkbox] { margin-right: 6px; }
+
+  /* ── Status Bar ── */
+  #status-bar {
+    height: var(--sb-h);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .stat {
+    font-size: 11px;
+    color: var(--text2);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .stat b { color: var(--text); font-weight: 600; }
+  #stat-spacer { flex: 1; }
+
+  /* ── Modal ── */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.6);
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    width: 100%;
+    max-width: 360px;
+    transform: scale(.95);
+    transition: transform .2s;
+  }
+  .modal-overlay.open .modal { transform: scale(1); }
+
+  .modal h3 { font-size: 15px; font-weight: 700; margin-bottom: 14px; color: var(--text); }
+  .modal input {
+    width: 100%;
+    height: 40px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0 12px;
+    color: var(--text);
+    font-size: 14px;
+    font-family: var(--font-mono);
+    outline: none;
+    transition: border-color .15s;
+  }
+  .modal input:focus { border-color: var(--accent); }
+  .modal-btns { display: flex; gap: 8px; margin-top: 14px; }
+  .modal-btns button {
+    flex: 1;
+    height: 38px;
+    border: none;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .15s;
+  }
+  .modal-btns button:hover { opacity: .85; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-cancel { background: var(--surface2); color: var(--text2); }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%) translateY(10px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px;
+    padding: 9px 18px;
+    border-radius: 20px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+    z-index: 300;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── MD Toolbar quick-insert ── */
+  #md-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 8px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-shrink: 0;
+  }
+  #md-toolbar::-webkit-scrollbar { display: none; }
+  .md-btn {
+    height: 30px;
+    min-width: 30px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text2);
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .1s, color .1s;
+    flex-shrink: 0;
+  }
+  .md-btn:hover { background: var(--surface2); color: var(--text); }
+  .md-btn:active { background: var(--border); }
+
+  /* ── Search Bar ── */
+  #search-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #search-bar.open { display: flex; }
+  #search-input {
+    flex: 1;
+    height: 32px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 10px;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  #search-input:focus { border-color: var(--accent); }
+  #search-info { font-size: 12px; color: var(--text2); white-space: nowrap; }
+  .s-btn {
+    height: 30px; min-width: 30px;
+    border: none; border-radius: 5px;
+    background: var(--surface2); color: var(--text2);
+    cursor: pointer; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .1s;
+  }
+  .s-btn:hover { background: var(--border); color: var(--text); }
+
+  /* ── Empty State ── */
+  #empty-state {
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--text2);
+    padding: 40px;
+  }
+  #empty-state.active { display: flex; }
+  #empty-state .empty-icon { font-size: 48px; opacity: .4; }
+  #empty-state p { font-size: 14px; text-align: center; line-height: 1.6; }
+  #empty-state button {
+    height: 38px;
+    padding: 0 20px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
+
+  /* ── Scrollbars ── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- Sidebar Overlay -->
+<div id="sidebar-overlay" onclick="closeSidebar()"></div>
+
+<!-- Sidebar -->
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>📁 文件列表</h2>
+    <button id="new-file-btn" onclick="openNewFileModal()">+ 新建</button>
+  </div>
+  <div id="file-list"></div>
+</div>
+
+<!-- Main App -->
+<div id="app">
+  <!-- Toolbar -->
+  <div id="toolbar">
+    <div class="toolbar-group">
+      <button class="tb-btn" onclick="toggleSidebar()" title="文件列表">☰</button>
+    </div>
+    <span id="file-label">未打开文件</span>
+    <div class="toolbar-group">
+      <button class="tb-btn success" onclick="saveFile()" title="保存 (Ctrl+S)">💾</button>
+      <button class="tb-btn accent" onclick="importFile()" title="导入文件">📂</button>
+      <button class="tb-btn" onclick="exportFile()" title="导出文件">⬇</button>
+      <button class="tb-btn" onclick="toggleSearch()" title="查找">🔍</button>
+    </div>
+  </div>
+
+  <!-- Tab Bar -->
+  <div id="tab-bar">
+    <div class="tab active" id="tab-edit" onclick="switchTab('edit')">
+      <span class="tab-icon">✏️</span> 编辑
+    </div>
+    <div class="tab" id="tab-preview" onclick="switchTab('preview')">
+      <span class="tab-icon">👁</span> 预览
+    </div>
+  </div>
+
+  <!-- Search Bar -->
+  <div id="search-bar">
+    <input id="search-input" placeholder="搜索内容…" oninput="doSearch()" onkeydown="searchKeydown(event)">
+    <span id="search-info">0 / 0</span>
+    <button class="s-btn" onclick="searchStep(-1)">↑</button>
+    <button class="s-btn" onclick="searchStep(1)">↓</button>
+    <button class="s-btn" onclick="toggleSearch()">✕</button>
+  </div>
+
+  <!-- Editor Wrap -->
+  <div id="editor-wrap" class="active">
+    <!-- MD Quick-insert Toolbar -->
+    <div id="md-toolbar">
+      <button class="md-btn" onclick="ins('**','**','粗体')" title="粗体"><b>B</b></button>
+      <button class="md-btn" onclick="ins('*','*','斜体')" title="斜体"><i>I</i></button>
+      <button class="md-btn" onclick="ins('~~','~~','删除线')" title="删除线"><s>S</s></button>
+      <button class="md-btn" onclick="ins('`','`','代码')" title="行内代码">`c`</button>
+      <button class="md-btn" onclick="insLine('# ')" title="H1">H1</button>
+      <button class="md-btn" onclick="insLine('## ')" title="H2">H2</button>
+      <button class="md-btn" onclick="insLine('### ')" title="H3">H3</button>
+      <button class="md-btn" onclick="insLine('> ')" title="引用">❝</button>
+      <button class="md-btn" onclick="insLine('- ')" title="无序列表">•─</button>
+      <button class="md-btn" onclick="insLine('1. ')" title="有序列表">1.</button>
+      <button class="md-btn" onclick="insLine('- [ ] ')" title="任务列表">☐</button>
+      <button class="md-btn" onclick="insCodeBlock()" title="代码块">```</button>
+      <button class="md-btn" onclick="insLink()" title="链接">🔗</button>
+      <button class="md-btn" onclick="insTable()" title="表格">⊞</button>
+      <button class="md-btn" onclick="insLine('---')" title="分割线">──</button>
+    </div>
+    <textarea id="editor"
+      spellcheck="false"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      placeholder="开始写 Markdown…"
+      oninput="onEditorInput()"
+      onkeydown="editorKeydown(event)"
+    ></textarea>
+  </div>
+
+  <!-- Preview Wrap -->
+  <div id="preview-wrap">
+    <div id="preview"></div>
+  </div>
+
+  <!-- Empty State -->
+  <div id="empty-state">
+    <div class="empty-icon">📝</div>
+    <p>还没有文件<br>新建一个开始写作吧</p>
+    <button onclick="openNewFileModal()">新建文件</button>
+  </div>
+
+  <!-- Status Bar -->
+  <div id="status-bar">
+    <div class="stat">字符 <b id="s-chars">0</b></div>
+    <div class="stat">行数 <b id="s-lines">0</b></div>
+    <div class="stat">字数 <b id="s-words">0</b></div>
+    <div id="stat-spacer"></div>
+    <div class="stat" id="s-cursor">Ln 1, Col 1</div>
+  </div>
+</div>
+
+<!-- New File Modal -->
+<div class="modal-overlay" id="new-modal">
+  <div class="modal">
+    <h3>📄 新建文件</h3>
+    <input type="text" id="new-file-name" placeholder="文件名（不含 .md）" maxlength="80"
+      onkeydown="if(event.key==='Enter')confirmNewFile()">
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('new-modal')">取消</button>
+      <button class="btn-primary" onclick="confirmNewFile()">创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rename Modal -->
+<div class="modal-overlay" id="rename-modal">
+  <div class="modal">
+    <h3>✏️ 重命名文件</h3>
+    <input type="text" id="rename-file-name" placeholder="新文件名（不含 .md）" maxlength="80"
+      onkeydown="if(event.key==='Enter')confirmRename()">
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('rename-modal')">取消</button>
+      <button class="btn-primary" onclick="confirmRename()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="modal-overlay" id="del-modal">
+  <div class="modal">
+    <h3>🗑 删除文件</h3>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:14px;">确认删除 <b id="del-file-name" style="color:var(--danger)"></b>？此操作不可撤销。</p>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal('del-modal')">取消</button>
+      <button style="flex:1;height:38px;border:none;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;background:var(--danger);color:#fff;" onclick="confirmDelete()">删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Hidden file input for import -->
+<input type="file" id="file-input" accept=".md,.txt,.markdown" style="display:none" onchange="handleFileImport(event)">
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  State
+// ═══════════════════════════════════════════════════════
+const STORAGE_KEY = 'mdeditor_v1';
+let state = {
+  files: [],          // [{id, name, content, modified}]
+  activeId: null,
+  currentTab: 'edit'
+};
+
+// Pending delete target
+let pendingDeleteId = null;
+let pendingRenameId = null;
+
+// Search state
+let searchMatches = [];
+let searchIdx = 0;
+
+// ═══════════════════════════════════════════════════════
+//  Persistence (localStorage)
+// ═══════════════════════════════════════════════════════
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) state = JSON.parse(raw);
+  } catch(e) {}
+  if (!Array.isArray(state.files)) state.files = [];
+}
+
+function persistState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+}
+
+// ═══════════════════════════════════════════════════════
+//  marked.js config
+// ═══════════════════════════════════════════════════════
+marked.setOptions({
+  breaks: true,
+  gfm: true,
+  highlight: function(code, lang) {
+    if (lang && hljs.getLanguage(lang)) {
+      return hljs.highlight(code, { language: lang }).value;
+    }
+    return hljs.highlightAuto(code).value;
+  }
+});
+
+// Custom renderer for task list
+const renderer = new marked.Renderer();
+renderer.listitem = function(text) {
+  if (/^\s*\[[x ]\]\s*/i.test(text)) {
+    const checked = /^\s*\[x\]/i.test(text);
+    const label = text.replace(/^\s*\[[x ]\]\s*/i, '');
+    return `<li style="list-style:none;margin-left:-1.2em"><input type="checkbox" ${checked ? 'checked' : ''} disabled> ${label}</li>`;
+  }
+  return `<li>${text}</li>`;
+};
+marked.use({ renderer });
+
+// ═══════════════════════════════════════════════════════
+//  UI helpers
+// ═══════════════════════════════════════════════════════
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+
+function showToast(msg, duration=1800) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), duration);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.add('open');
+}
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Sidebar
+// ═══════════════════════════════════════════════════════
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebar-overlay').classList.toggle('open');
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('open');
+}
+
+function renderFileList() {
+  const list = document.getElementById('file-list');
+  if (!state.files.length) {
+    list.innerHTML = '<div style="padding:20px;text-align:center;font-size:12px;color:var(--text2)">暂无文件</div>';
+    return;
+  }
+  list.innerHTML = state.files.map(f => `
+    <div class="file-item ${f.id === state.activeId ? 'active' : ''}" onclick="openFile('${f.id}')">
+      <span class="file-icon">📄</span>
+      <span class="file-name ${f.modified ? 'modified' : ''}">${escHtml(f.name)}.md</span>
+      <button class="file-del" onclick="event.stopPropagation();askDelete('${f.id}')" title="删除">✕</button>
+    </div>
+  `).join('');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ═══════════════════════════════════════════════════════
+//  File operations
+// ═══════════════════════════════════════════════════════
+function getActiveFile() { return state.files.find(f => f.id === state.activeId) || null; }
+
+function openFile(id) {
+  // Save current before switching
+  const cur = getActiveFile();
+  if (cur) cur.content = document.getElementById('editor').value;
+
+  state.activeId = id;
+  const f = getActiveFile();
+  if (!f) return;
+
+  document.getElementById('editor').value = f.content;
+  f.modified = false;
+  updateFileLabel();
+  updateStats();
+  renderFileList();
+
+  if (state.currentTab === 'preview') renderPreview();
+  closeSidebar();
+  persistState();
+  showEmptyState(false);
+}
+
+function openNewFileModal() {
+  document.getElementById('new-file-name').value = '';
+  openModal('new-modal');
+  setTimeout(() => document.getElementById('new-file-name').focus(), 50);
+}
+
+function confirmNewFile() {
+  let name = document.getElementById('new-file-name').value.trim();
+  if (!name) { showToast('请输入文件名'); return; }
+  name = name.replace(/\.md$/i, '');
+  if (state.files.find(f => f.name.toLowerCase() === name.toLowerCase())) {
+    showToast('同名文件已存在'); return;
+  }
+  const f = { id: uid(), name, content: `# ${name}\n\n`, modified: false };
+  state.files.push(f);
+  closeModal('new-modal');
+  persistState();
+  openFile(f.id);
+  showToast('✅ 已创建 ' + name + '.md');
+  // auto focus editor
+  setTimeout(() => {
+    const ed = document.getElementById('editor');
+    ed.focus();
+    ed.setSelectionRange(ed.value.length, ed.value.length);
+  }, 100);
+}
+
+function askDelete(id) {
+  pendingDeleteId = id;
+  const f = state.files.find(x => x.id === id);
+  document.getElementById('del-file-name').textContent = f ? f.name + '.md' : '';
+  openModal('del-modal');
+}
+
+function confirmDelete() {
+  if (!pendingDeleteId) return;
+  state.files = state.files.filter(f => f.id !== pendingDeleteId);
+  if (state.activeId === pendingDeleteId) {
+    state.activeId = state.files.length ? state.files[0].id : null;
+  }
+  pendingDeleteId = null;
+  closeModal('del-modal');
+  persistState();
+  if (state.activeId) openFile(state.activeId);
+  else {
+    document.getElementById('editor').value = '';
+    updateFileLabel();
+    updateStats();
+    renderFileList();
+    showEmptyState(true);
+  }
+  showToast('🗑 已删除');
+}
+
+function saveFile() {
+  const f = getActiveFile();
+  if (!f) { showToast('没有打开的文件'); return; }
+  f.content = document.getElementById('editor').value;
+  f.modified = false;
+  persistState();
+  updateFileLabel();
+  renderFileList();
+  showToast('💾 已保存');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Import / Export
+// ═══════════════════════════════════════════════════════
+function importFile() {
+  document.getElementById('file-input').value = '';
+  document.getElementById('file-input').click();
+}
+
+function handleFileImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    let name = file.name.replace(/\.(md|txt|markdown)$/i, '');
+    // dedup name
+    let finalName = name, n = 1;
+    while (state.files.find(f => f.name.toLowerCase() === finalName.toLowerCase())) {
+      finalName = name + '_' + (n++);
+    }
+    const f = { id: uid(), name: finalName, content: ev.target.result, modified: false };
+    state.files.push(f);
+    persistState();
+    openFile(f.id);
+    showToast('📂 已导入 ' + finalName + '.md');
+  };
+  reader.readAsText(file);
+}
+
+function exportFile() {
+  const f = getActiveFile();
+  if (!f) { showToast('没有打开的文件'); return; }
+  const content = document.getElementById('editor').value;
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = f.name + '.md';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('⬇ 已导出 ' + f.name + '.md');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Tab switching
+// ═══════════════════════════════════════════════════════
+function switchTab(tab) {
+  state.currentTab = tab;
+  document.getElementById('tab-edit').classList.toggle('active', tab === 'edit');
+  document.getElementById('tab-preview').classList.toggle('active', tab === 'preview');
+  document.getElementById('editor-wrap').classList.toggle('active', tab === 'edit');
+  document.getElementById('preview-wrap').classList.toggle('active', tab === 'preview');
+  document.getElementById('md-toolbar').style.display = tab === 'edit' ? '' : 'none';
+
+  if (tab === 'preview') renderPreview();
+  else setTimeout(() => document.getElementById('editor').focus(), 50);
+}
+
+function renderPreview() {
+  const content = document.getElementById('editor').value;
+  const html = marked.parse(content);
+  const el = document.getElementById('preview');
+  el.innerHTML = html;
+  // re-highlight any code blocks missed
+  el.querySelectorAll('pre code').forEach(b => { try { hljs.highlightElement(b); } catch(e) {} });
+}
+
+// ═══════════════════════════════════════════════════════
+//  Editor events
+// ═══════════════════════════════════════════════════════
+function onEditorInput() {
+  const f = getActiveFile();
+  if (f) {
+    f.modified = true;
+    updateFileLabel();
+  }
+  updateStats();
+}
+
+function editorKeydown(e) {
+  const ed = document.getElementById('editor');
+
+  // Ctrl+S / Cmd+S → save
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault(); saveFile(); return;
+  }
+  // Ctrl+F → search
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+    e.preventDefault(); toggleSearch(); return;
+  }
+  // Tab → insert spaces
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const start = ed.selectionStart, end = ed.selectionEnd;
+    ed.value = ed.value.slice(0, start) + '    ' + ed.value.slice(end);
+    ed.selectionStart = ed.selectionEnd = start + 4;
+    onEditorInput();
+    return;
+  }
+  // Enter → smart list continuation
+  if (e.key === 'Enter') {
+    const val = ed.value;
+    const start = ed.selectionStart;
+    const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+    const line = val.slice(lineStart, start);
+    const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s(\[[ x]\]\s)?/);
+    if (listMatch) {
+      // if line is empty list item, break out
+      const afterPrefix = line.slice(listMatch[0].length);
+      if (!afterPrefix) {
+        e.preventDefault();
+        const before = val.slice(0, lineStart);
+        const after = val.slice(start);
+        ed.value = before.trimEnd() + '\n' + after;
+        ed.selectionStart = ed.selectionEnd = before.trimEnd().length + 1;
+        onEditorInput();
+        return;
+      }
+      e.preventDefault();
+      let prefix = listMatch[1]; // indent
+      const bullet = listMatch[2];
+      const taskPart = listMatch[3] ? '[ ] ' : '';
+      // increment numbered list
+      let nextBullet = bullet;
+      if (/^\d+\.$/.test(bullet)) nextBullet = (parseInt(bullet) + 1) + '.';
+      const insert = '\n' + prefix + nextBullet + ' ' + taskPart;
+      ed.value = val.slice(0, start) + insert + val.slice(ed.selectionEnd);
+      ed.selectionStart = ed.selectionEnd = start + insert.length;
+      onEditorInput();
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  MD Quick-insert helpers
+// ═══════════════════════════════════════════════════════
+function ins(before, after, placeholder) {
+  const ed = document.getElementById('editor');
+  const start = ed.selectionStart, end = ed.selectionEnd;
+  const sel = ed.value.slice(start, end) || placeholder;
+  const text = before + sel + after;
+  ed.value = ed.value.slice(0, start) + text + ed.value.slice(end);
+  ed.selectionStart = start + before.length;
+  ed.selectionEnd = start + before.length + sel.length;
+  ed.focus();
+  onEditorInput();
+}
+
+function insLine(prefix) {
+  const ed = document.getElementById('editor');
+  const start = ed.selectionStart;
+  const lineStart = ed.value.lastIndexOf('\n', start - 1) + 1;
+  ed.value = ed.value.slice(0, lineStart) + prefix + ed.value.slice(lineStart);
+  ed.selectionStart = ed.selectionEnd = lineStart + prefix.length;
+  ed.focus();
+  onEditorInput();
+}
+
+function insCodeBlock() {
+  const ed = document.getElementById('editor');
+  const start = ed.selectionStart, end = ed.selectionEnd;
+  const sel = ed.value.slice(start, end) || '// your code here';
+  const text = '```\n' + sel + '\n```';
+  ed.value = ed.value.slice(0, start) + text + ed.value.slice(end);
+  ed.selectionStart = start + 4;
+  ed.selectionEnd = start + 4 + sel.length;
+  ed.focus();
+  onEditorInput();
+}
+
+function insLink() {
+  const ed = document.getElementById('editor');
+  const start = ed.selectionStart, end = ed.selectionEnd;
+  const sel = ed.value.slice(start, end);
+  const text = sel ? `[${sel}](url)` : `[链接文字](url)`;
+  ed.value = ed.value.slice(0, start) + text + ed.value.slice(end);
+  ed.selectionStart = sel ? start + 1 : start + 5;
+  ed.selectionEnd = sel ? start + 1 + sel.length : start + 9;
+  ed.focus();
+  onEditorInput();
+}
+
+function insTable() {
+  const tbl = `\n| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |\n`;
+  const ed = document.getElementById('editor');
+  const start = ed.selectionStart;
+  ed.value = ed.value.slice(0, start) + tbl + ed.value.slice(start);
+  ed.selectionStart = ed.selectionEnd = start + tbl.length;
+  ed.focus();
+  onEditorInput();
+}
+
+// ═══════════════════════════════════════════════════════
+//  Search
+// ═══════════════════════════════════════════════════════
+function toggleSearch() {
+  const bar = document.getElementById('search-bar');
+  const isOpen = bar.classList.toggle('open');
+  if (isOpen) {
+    document.getElementById('search-input').focus();
+    doSearch();
+  } else {
+    clearSearchHighlight();
+  }
+}
+
+function doSearch() {
+  const q = document.getElementById('search-input').value;
+  const ed = document.getElementById('editor');
+  const text = ed.value;
+  searchMatches = [];
+  searchIdx = 0;
+
+  if (!q) {
+    document.getElementById('search-info').textContent = '0 / 0';
+    clearSearchHighlight();
+    return;
+  }
+
+  let i = 0;
+  const lower = text.toLowerCase(), lq = q.toLowerCase();
+  while ((i = lower.indexOf(lq, i)) !== -1) {
+    searchMatches.push(i);
+    i += q.length;
+  }
+
+  if (searchMatches.length) {
+    searchStep(0, true);
+  } else {
+    document.getElementById('search-info').textContent = '0 / 0';
+  }
+}
+
+function searchStep(dir, init=false) {
+  if (!searchMatches.length) return;
+  if (!init) searchIdx = (searchIdx + dir + searchMatches.length) % searchMatches.length;
+  const pos = searchMatches[searchIdx];
+  const q = document.getElementById('search-input').value;
+  const ed = document.getElementById('editor');
+  ed.focus();
+  ed.setSelectionRange(pos, pos + q.length);
+
+  // scroll into view approximation
+  const lineH = 23; // approx px per line
+  const lineNum = ed.value.slice(0, pos).split('\n').length;
+  ed.scrollTop = Math.max(0, (lineNum - 5) * lineH);
+
+  document.getElementById('search-info').textContent = `${searchIdx + 1} / ${searchMatches.length}`;
+}
+
+function searchKeydown(e) {
+  if (e.key === 'Enter') { e.preventDefault(); searchStep(e.shiftKey ? -1 : 1); }
+  if (e.key === 'Escape') toggleSearch();
+}
+
+function clearSearchHighlight() {
+  searchMatches = [];
+  document.getElementById('search-info').textContent = '0 / 0';
+}
+
+// ═══════════════════════════════════════════════════════
+//  Stats & Label
+// ═══════════════════════════════════════════════════════
+function updateStats() {
+  const val = document.getElementById('editor').value;
+  document.getElementById('s-chars').textContent = val.length;
+  document.getElementById('s-lines').textContent = val ? val.split('\n').length : 0;
+  document.getElementById('s-words').textContent = val.trim() ? val.trim().split(/\s+/).length : 0;
+}
+
+function updateFileLabel() {
+  const f = getActiveFile();
+  const el = document.getElementById('file-label');
+  if (!f) { el.textContent = '未打开文件'; el.classList.remove('modified'); return; }
+  el.textContent = f.name + '.md';
+  el.classList.toggle('modified', !!f.modified);
+}
+
+// cursor position in status bar
+document.getElementById('editor').addEventListener('keyup', updateCursor);
+document.getElementById('editor').addEventListener('click', updateCursor);
+function updateCursor() {
+  const ed = document.getElementById('editor');
+  const pos = ed.selectionStart;
+  const before = ed.value.slice(0, pos);
+  const lines = before.split('\n');
+  const ln = lines.length, col = lines[lines.length - 1].length + 1;
+  document.getElementById('s-cursor').textContent = `Ln ${ln}, Col ${col}`;
+}
+
+// ═══════════════════════════════════════════════════════
+//  Empty state
+// ═══════════════════════════════════════════════════════
+function showEmptyState(show) {
+  document.getElementById('empty-state').classList.toggle('active', show);
+  document.getElementById('tab-bar').style.display = show ? 'none' : '';
+  document.getElementById('md-toolbar').style.display = show ? 'none' : '';
+  document.getElementById('editor-wrap').classList.toggle('active', !show && state.currentTab === 'edit');
+  document.getElementById('preview-wrap').classList.toggle('active', !show && state.currentTab === 'preview');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Init
+// ═══════════════════════════════════════════════════════
+function init() {
+  loadState();
+  renderFileList();
+
+  if (!state.files.length) {
+    // First run: create a sample file
+    const sample = { id: uid(), name: 'README', content: sampleContent(), modified: false };
+    state.files.push(sample);
+    state.activeId = sample.id;
+    persistState();
+  }
+
+  if (state.activeId) {
+    const f = getActiveFile();
+    if (f) {
+      document.getElementById('editor').value = f.content;
+      updateFileLabel();
+      updateStats();
+      renderFileList();
+      showEmptyState(false);
+    }
+  } else {
+    showEmptyState(true);
+  }
+
+  // Global keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveFile(); }
+  });
+}
+
+function sampleContent() {
+  return `# 欢迎使用 MD Editor
+
+这是一个本地 Markdown 编辑器，支持文件管理和实时预览。
+
+## 功能特性
+
+- ✅ **多文件管理** — 左上角 ☰ 打开文件列表
+- ✅ **编辑 / 预览切换** — 顶部标签页切换
+- ✅ **快速插入工具栏** — 粗体、标题、列表等一键插入
+- ✅ **导入 / 导出** — 支持 .md / .txt 文件
+- ✅ **自动保存提示** — 修改后标题显示 ● 标记
+- ✅ **全文搜索** — 点击 🔍 或 Ctrl+F
+
+## 快捷键
+
+| 操作 | 快捷键 |
+| ---- | ------ |
+| 保存 | Ctrl+S |
+| 搜索 | Ctrl+F |
+| Tab  | 插入4空格 |
+
+## 代码示例
+
+\`\`\`javascript
+function hello(name) {
+  return \`Hello, \${name}!\`;
+}
+\`\`\`
+
+## 引用
+
+> Markdown 是一种轻量级标记语言，让写作专注于内容本身。
+
+---
+
+开始写作吧 🚀
+`;
+}
+
+init();
+</script>
+</body>
+</html>
